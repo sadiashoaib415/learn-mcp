@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc",
-    "test": "echo \"No tests yet: they arrive in prompt 5 of this step.\" && exit 0"
+    "test": "vitest run"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -15,8 +15,10 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.1",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
+    "vitest": "4.1.12",
     "wrangler": "4.169.1"
   }
 }
