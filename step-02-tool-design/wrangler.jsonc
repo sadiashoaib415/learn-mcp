@@ -9,5 +9,16 @@
   "compatibility_date": "2026-11-27",
   "observability": {
     "enabled": true
-  }
+  },
+  // The notes live in Workers KV, a store every copy of the Worker can read,
+  // never in the Worker's memory. The namespace was created with
+  //   npx wrangler kv namespace create learn-mcp-step-02-notes
+  // and the id below is the one it printed (an id, not a secret). Local dev
+  // and tests use a local simulated KV, not this namespace.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "e05889e996be4e8f80ff50bd6922d3a9"
+    }
+  ]
 }
