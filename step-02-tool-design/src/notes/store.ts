@@ -22,8 +22,14 @@ export const NOTE_KINDS = ["call", "meeting", "email", "task", "other"] as const
 export const TITLE_MAX = 120;
 export const BODY_MAX = 2000;
 
+// The error text is what the model sees when it passes a wrong id, so it
+// says where a valid one comes from instead of just "Invalid UUID".
+export const noteIdSchema = z.uuid({
+  error: "must be a note id (a UUID) from list_notes or create_note, not a title or number",
+});
+
 export const noteSchema = z.object({
-  id: z.uuid().describe("The note's id. Pass it to get_note or delete_note."),
+  id: noteIdSchema.describe("The note's id. Pass it to get_note or delete_note."),
   title: z.string().max(TITLE_MAX).describe("A short title for the note."),
   body: z.string().max(BODY_MAX).describe("The full text of the note, exactly as it was saved."),
   kind: z.enum(NOTE_KINDS).describe("What the note records: a call, meeting, email, task or other."),

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listNotes, noteSummarySchema } from "../notes/store";
+import { storageFailed, toolError } from "./errors";
 
 const inputSchema = z.object({
   limit: z
@@ -50,17 +51,16 @@ export function registerListNotes(server: McpServer, kv: KVNamespace): void {
       let output: z.infer<typeof outputSchema>;
       try {
         output = await listNotes(kv, limit, cursor);
-      } catch {
-        // KV rejects a cursor it did not issue. Say how to recover.
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: "Could not list notes with that cursor. Call list_notes again without a cursor to start from the first page.",
-            },
-          ],
-        };
+      } catch (error) {
+        // With a cursor, the likely cause is a cursor KV did not issue (or one
+        // that has expired), which the model can fix. Without one, it's storage.
+        if (cursor) {
+          console.error("list_notes failed with a cursor", error);
+          return toolError(
+            "Could not list notes with that cursor. Call list_notes again without a cursor to start from the first page.",
+          );
+        }
+        return storageFailed("list the notes", error);
       }
 
       const lines = output.notes.map((note) => `- ${note.title} (${note.kind}, id ${note.id})`);

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { BODY_MAX, NOTE_KINDS, TITLE_MAX, noteSchema, putNote, type Note } from "../notes/store";
+import { storageFailed } from "./errors";
 
 const inputSchema = z.object({
   title: z
@@ -48,7 +49,11 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace): void {
         kind,
         createdAt: new Date().toISOString(),
       };
-      await putNote(kv, note);
+      try {
+        await putNote(kv, note);
+      } catch (error) {
+        return storageFailed("save the note", error);
+      }
 
       return {
         content: [{ type: "text", text: `Created note "${note.title}" (${note.kind}) with id ${note.id}.` }],

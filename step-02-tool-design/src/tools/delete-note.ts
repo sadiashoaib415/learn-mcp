@@ -1,13 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { deleteNote, getNote } from "../notes/store";
+import { deleteNote, getNote, noteIdSchema, type Note } from "../notes/store";
+import { noteNotFound, storageFailed } from "./errors";
 
 const inputSchema = z.object({
-  id: z.uuid().describe("The id of the note to delete, as returned by list_notes or create_note."),
+  id: noteIdSchema.describe("The id of the note to delete, as returned by list_notes or create_note."),
 });
 
 const outputSchema = z.object({
-  id: z.uuid().describe("The id of the deleted note."),
+  id: noteIdSchema.describe("The id of the deleted note."),
   title: z.string().describe("The title of the deleted note."),
   deleted: z.literal(true).describe("Always true: the note is gone."),
 });
@@ -34,20 +35,19 @@ export function registerDeleteNote(server: McpServer, kv: KVNamespace): void {
     },
     async ({ id }) => {
       // Check first, so a wrong id gets a clear error instead of a silent "deleted".
-      const note = await getNote(kv, id);
-      if (!note) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `No note has the id ${id}, so nothing was deleted. Call list_notes to find valid ids.`,
-            },
-          ],
-        };
+      let note: Note | null;
+      try {
+        note = await getNote(kv, id);
+      } catch (error) {
+        return storageFailed("delete the note", error);
       }
+      if (!note) return noteNotFound(id, true);
 
-      await deleteNote(kv, id);
+      try {
+        await deleteNote(kv, id);
+      } catch (error) {
+        return storageFailed("delete the note", error);
+      }
       const output = { id, title: note.title, deleted: true as const };
       return {
         content: [{ type: "text", text: `Deleted note "${note.title}" (id ${id}).` }],

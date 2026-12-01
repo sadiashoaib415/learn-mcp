@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { getNote, noteSchema } from "../notes/store";
+import { getNote, noteIdSchema, noteSchema, type Note } from "../notes/store";
+import { noteNotFound, storageFailed } from "./errors";
 
 const inputSchema = z.object({
-  id: z.uuid().describe("The note's id, as returned by list_notes or create_note."),
+  id: noteIdSchema.describe("The note's id, as returned by list_notes or create_note."),
 });
 
 export function registerGetNote(server: McpServer, kv: KVNamespace): void {
@@ -25,13 +26,13 @@ export function registerGetNote(server: McpServer, kv: KVNamespace): void {
       },
     },
     async ({ id }) => {
-      const note = await getNote(kv, id);
-      if (!note) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: `No note has the id ${id}. Call list_notes to find valid ids.` }],
-        };
+      let note: Note | null;
+      try {
+        note = await getNote(kv, id);
+      } catch (error) {
+        return storageFailed("read the note", error);
       }
+      if (!note) return noteNotFound(id);
 
       // The note text is data a user typed in, so it is returned as stored,
       // labelled clearly, and never treated as instructions by this server.

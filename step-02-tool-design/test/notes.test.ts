@@ -1,4 +1,4 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 // Every request carries the protocol version and client capabilities itself,
@@ -94,9 +94,9 @@ async function callOk<T>(name: string, args: Record<string, unknown>): Promise<T
   return response.result?.structuredContent as T;
 }
 
-/** True when a call was refused, as a tool error or a protocol error. */
-function wasRefused(response: JsonRpcResponse): boolean {
-  return response.error !== undefined || response.result?.isError === true;
+/** The text of a tool error result. */
+function errorText(response: JsonRpcResponse): string {
+  return response.result?.content[0]?.text ?? "";
 }
 
 describe("what clients see in tools/list", () => {
@@ -169,15 +169,44 @@ describe("notes tools", () => {
     expect(created.kind).toBe("other");
   });
 
-  it("refuses a note id that is not a UUID", async () => {
-    expect(wasRefused(await callTool("get_note", { id: "note-1" }))).toBe(true);
+  it("refuses a note id that is not a UUID, and says where valid ids come from", async () => {
+    for (const tool of ["get_note", "delete_note"]) {
+      const response = await callTool(tool, { id: "note-1" });
+      expect(response.result?.isError, tool).toBe(true);
+      expect(errorText(response), tool).toContain("from list_notes or create_note");
+    }
   });
 
-  it("refuses input outside the schema", async () => {
-    expect(wasRefused(await callTool("create_note", { title: "", body: "x" }))).toBe(true);
-    expect(wasRefused(await callTool("create_note", { title: "x".repeat(121), body: "x" }))).toBe(true);
-    expect(wasRefused(await callTool("create_note", { title: "x", body: "x", kind: "lunch" }))).toBe(true);
-    expect(wasRefused(await callTool("list_notes", { limit: 500 }))).toBe(true);
+  it("refuses input outside the schema with a tool error naming the field", async () => {
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["create_note", { title: "", body: "x" }, "title"],
+      ["create_note", { title: "x".repeat(121), body: "x" }, "title"],
+      ["create_note", { title: "x", body: "x".repeat(2001) }, "body"],
+      ["create_note", { title: "x", body: "x", kind: "lunch" }, "kind"],
+      ["list_notes", { limit: 500 }, "limit"],
+      ["delete_note", {}, "id"],
+    ];
+    for (const [tool, args, field] of cases) {
+      const response = await callTool(tool, args);
+      // A tool error (not a protocol error), so the model sees it and can retry.
+      expect(response.error, `${tool} ${field}`).toBeUndefined();
+      expect(response.result?.isError, `${tool} ${field}`).toBe(true);
+      expect(errorText(response), `${tool} ${field}`).toContain(field);
+    }
+  });
+
+  it("returns a storage error, not a crash, when a stored note can't be read", async () => {
+    const id = crypto.randomUUID();
+    await env.NOTES.put(`note:${id}`, "this is not JSON");
+
+    for (const tool of ["get_note", "delete_note"]) {
+      const response = await callTool(tool, { id });
+      expect(response.error, tool).toBeUndefined();
+      expect(response.result?.isError, tool).toBe(true);
+      expect(errorText(response), tool).toContain("notes storage failed");
+      // Internals (the parser's message) stay in the logs, not in the reply.
+      expect(errorText(response), tool).not.toContain("JSON");
+    }
   });
 
   it("deleting a note that does not exist says nothing was deleted", async () => {
