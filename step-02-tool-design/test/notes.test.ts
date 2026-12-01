@@ -23,8 +23,15 @@ type ListOut = { notes: { id: string; title: string; kind: string }[]; nextCurso
 
 let nextId = 1;
 
-/** Sends one tools/call request to the Worker's /mcp endpoint. */
-async function callTool(name: string, args: Record<string, unknown>): Promise<JsonRpcResponse> {
+type ToolInfo = {
+  name: string;
+  title?: string;
+  outputSchema?: { type: string; properties?: Record<string, unknown> };
+  annotations?: Record<string, boolean>;
+};
+
+/** Sends one JSON-RPC request to the Worker's /mcp endpoint. */
+async function rpc(method: string, params: Record<string, unknown>, toolName?: string): Promise<Response> {
   const response = await exports.default.fetch("https://example.com/mcp", {
     method: "POST",
     headers: {
@@ -32,16 +39,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Js
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
       // The transport requires these to match the body's method and tool name.
-      "mcp-method": "tools/call",
-      "mcp-name": name,
+      "mcp-method": method,
+      ...(toolName ? { "mcp-name": toolName } : {}),
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: nextId++,
-      method: "tools/call",
+      method,
       params: {
-        name,
-        arguments: args,
+        ...params,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
           "io.modelcontextprotocol/clientCapabilities": {},
@@ -51,7 +57,18 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Js
   });
 
   expect(response.status).toBe(200);
-  return parseBody(response);
+  return response;
+}
+
+/** Sends one tools/call request. */
+async function callTool(name: string, args: Record<string, unknown>): Promise<JsonRpcResponse> {
+  return parseBody(await rpc("tools/call", { name, arguments: args }, name));
+}
+
+/** Returns the tool list exactly as a client such as Claude or ChatGPT sees it. */
+async function listTools(): Promise<ToolInfo[]> {
+  const body = (await parseBody(await rpc("tools/list", {}))) as unknown as { result: { tools: ToolInfo[] } };
+  return body.result.tools;
 }
 
 /** The server may answer with plain JSON or a one-message SSE stream. */
@@ -82,7 +99,47 @@ function wasRefused(response: JsonRpcResponse): boolean {
   return response.error !== undefined || response.result?.isError === true;
 }
 
+describe("what clients see in tools/list", () => {
+  it("advertises the four notes tools with titles, output schemas and annotations", async () => {
+    const tools = Object.fromEntries((await listTools()).map((tool) => [tool.name, tool]));
+    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+
+    // Hosts read these hints to decide when to ask the user before a call.
+    const expected = {
+      list_notes: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      get_note: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      create_note: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      delete_note: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    };
+    for (const [name, annotations] of Object.entries(expected)) {
+      const tool = tools[name];
+      expect(tool?.title, name).toBeTruthy();
+      expect(tool?.annotations, name).toMatchObject(annotations);
+      expect(tool?.outputSchema?.type, name).toBe("object");
+    }
+  });
+});
+
 describe("notes tools", () => {
+  it("every successful result has a text summary that matches its structured content", async () => {
+    const created = await callTool("create_note", { title: "Pricing call", body: "Asked for a 5% discount." });
+    const id = (created.result?.structuredContent as NoteOut).id;
+    const results = [
+      created,
+      await callTool("get_note", { id }),
+      await callTool("list_notes", { limit: 50 }),
+      await callTool("delete_note", { id }),
+    ];
+    for (const response of results) {
+      expect(response.result?.isError).not.toBe(true);
+      expect(response.result?.structuredContent).toBeTypeOf("object");
+      const text = response.result?.content[0]?.text ?? "";
+      expect(text.length).toBeGreaterThan(0);
+      // The summary names the note, so a text-only client still sees which one.
+      expect(text).toContain(id);
+    }
+  });
+
   it("create, get, list and delete a note", async () => {
     const created = await callOk<NoteOut>("create_note", {
       title: "Call with Ali at Karachi Foods",

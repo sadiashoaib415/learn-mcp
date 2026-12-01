@@ -36,7 +36,13 @@ export function registerGetNote(server: McpServer, kv: KVNamespace): void {
       // The note text is data a user typed in, so it is returned as stored,
       // labelled clearly, and never treated as instructions by this server.
       return {
-        content: [{ type: "text", text: `Note "${note.title}" (${note.kind}, created ${note.createdAt}):\n${note.body}` }],
+        content: [
+          {
+            type: "text",
+            // The id is included so a text-only client can still act on this note.
+            text: `Note "${note.title}" (${note.kind}, id ${note.id}, created ${note.createdAt}):\n${note.body}`,
+          },
+        ],
         structuredContent: note,
       };
     },
