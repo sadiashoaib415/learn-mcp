@@ -62,3 +62,11 @@ The Worker is `learn-mcp-step-01`. Clients connect to `https://learn-mcp-step-01
 ## How the server stays stateless (in my own words)
 
 `index.ts` creates the handler once because it holds no request data and only routes requests. `server.ts` builds a fresh `McpServer` for every request, so overlapping requests never share state or mix up replies.
+
+## Reflection
+
+**Learned:** Before Step 01 I only knew about MCP but had never built one. Now I can build one, and I understand how my server gets a URL on Cloudflare and how Claude calls it.
+
+**Hard:** Making the server live on Cloudflare was hard, because the Wrangler login did not save. I got past it by sending screenshots to Claude and running the login again from Claude's Terminal panel.
+
+**Next on my own:** How to pass the PCAO-F exam, by studying its 10 foundations courses with Zia Tutor AI.

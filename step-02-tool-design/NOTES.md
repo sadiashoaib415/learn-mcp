@@ -78,3 +78,11 @@ npm run deploy
 ```
 
 The Worker is `learn-mcp-step-02`, so step 01 stays live alongside it.
+
+## Reflection
+
+**Learned:** I learned what makes a good tool and a bad tool, and how a good tool's error message helps the AI recover instead of crashing.
+
+**Hard:** npm showed 4 high warnings. After discussing them with Claude, I found they all come from one ws bug in dev-only tools that does not affect the deployed Worker, so I chose not to force a fix.
+
+**Next on my own:** Start the first PCAO-F course, "Just Delegate It", with Zia Tutor AI.
