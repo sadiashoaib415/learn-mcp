@@ -1,3 +1,4 @@
+https://learn-mcp-step-03.sawan-41506.workers.dev/mcp
 
 # Step 03 notes: resources and prompts
 
@@ -107,3 +108,26 @@ matrix in step 10.
 Any other value is rejected with error `-32602`. This kept the note schema and the
 step 2 tools unchanged. If notes get real tags later, the argument can switch to filter
 on those.
+
+## 5. Tested in clients
+
+**Claude:**
+
+- **Prompt.** `summarize_notes` appeared in the **+ → Plugins** menu. When I ran it,
+  Claude called `list_notes`, cited the note id and invented nothing. See `claude.png`.
+- **Resource.** I attached the note "Karachi Foods call" as a `note://` resource, and
+  Claude read it with `resources/read`. See `claude-resource.png`.
+
+**ChatGPT:** I'm on the free plan. OpenAI's docs for custom MCP servers describe tools
+only, so resources and prompts aren't expected to show up in ChatGPT.
+
+**MCP Inspector:** the Resources tab read the "Karachi Foods call" note at
+`note://45e0609e-6702-4d94-baa3-75762cb53aab` as `text/markdown`. See `chatgpt.png`.
+
+## Reflection
+
+**Learned:** The difference between a tool, a resource and a prompt is who chooses them: the model chooses tools, the user or app chooses resources, and the user chooses prompts.
+
+**Hard:** Finding the note as a resource and attaching it in Claude was tricky. I found my prompt and the note in Claude's + → Plugins menu, and checked the resource in the MCP Inspector too.
+
+**Next on my own:** Build a small read-only MCP resource in TypeScript by myself, using the MCP Resources page of the official MCP documentation.
