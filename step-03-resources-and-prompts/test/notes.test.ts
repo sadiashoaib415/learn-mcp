@@ -230,3 +230,114 @@ describe("notes tools", () => {
     }
   });
 });
+
+/** Sends any request and returns its JSON-RPC result or error. */
+async function request<T>(
+  method: string,
+  params: Record<string, unknown>,
+  mcpName?: string,
+): Promise<{ result?: T; error?: { code: number; message: string; data?: unknown } }> {
+  return (await parseBody(await rpc(method, params, mcpName))) as unknown as {
+    result?: T;
+    error?: { code: number; message: string; data?: unknown };
+  };
+}
+
+type ResourceInfo = { uri: string; name: string; title?: string; mimeType?: string };
+type ReadResult = { contents: { uri: string; mimeType?: string; text?: string }[] };
+type PromptInfo = { name: string; title?: string; arguments?: { name: string; required?: boolean }[] };
+type PromptResult = { messages: { role: string; content: { type: string; text: string } }[] };
+
+// The resources list-changed notification is checked by hand with two curl
+// commands against `npm run dev`, not here: in this test pool every request
+// runs inside the test's own request context, and Workers refuses to let one
+// request write to a stream that belongs to another, so a listen stream can't
+// receive another request's notification in a test (it works in wrangler dev).
+
+/** Empties the local test KV, so a list shows only what this test created. */
+async function clearNotes(): Promise<void> {
+  const page = await env.NOTES.list({ prefix: "note:" });
+  await Promise.all(page.keys.map((key) => env.NOTES.delete(key.name)));
+}
+
+describe("notes as resources", () => {
+  it("advertises the note://{id} resource template", async () => {
+    const { result } = await request<{ resourceTemplates: { uriTemplate: string; mimeType?: string }[] }>(
+      "resources/templates/list",
+      {},
+    );
+    expect(result?.resourceTemplates).toContainEqual(
+      expect.objectContaining({ uriTemplate: "note://{id}", mimeType: "text/markdown" }),
+    );
+  });
+
+  it("lists a new note as a resource, and stops listing it once deleted", async () => {
+    await clearNotes();
+    const note = await callOk<NoteOut>("create_note", { title: "Visit plan", body: "See Lahore Mart on Monday.", kind: "task" });
+
+    const listed = await request<{ resources: ResourceInfo[] }>("resources/list", {});
+    expect(listed.result?.resources).toContainEqual(
+      expect.objectContaining({ uri: `note://${note.id}`, title: "Visit plan", mimeType: "text/markdown" }),
+    );
+
+    await callOk("delete_note", { id: note.id });
+    const after = await request<{ resources: ResourceInfo[] }>("resources/list", {});
+    expect(after.result?.resources.map((r) => r.uri)).not.toContain(`note://${note.id}`);
+  });
+
+  it("reads a note's full text as markdown", async () => {
+    const note = await callOk<NoteOut>("create_note", { title: "Price list", body: "Send the 2027 price list by Friday.", kind: "email" });
+    const uri = `note://${note.id}`;
+
+    const { result, error } = await request<ReadResult>("resources/read", { uri }, uri);
+    expect(error).toBeUndefined();
+    expect(result?.contents).toHaveLength(1);
+    expect(result?.contents[0]).toMatchObject({ uri, mimeType: "text/markdown" });
+    expect(result?.contents[0]?.text).toContain("# Price list");
+    expect(result?.contents[0]?.text).toContain("Send the 2027 price list by Friday.");
+  });
+
+  it("answers -32602 with the uri for a missing note or a malformed id, never empty contents", async () => {
+    for (const uri of [`note://${crypto.randomUUID()}`, "note://not-a-uuid"]) {
+      const { result, error } = await request<ReadResult>("resources/read", { uri }, uri);
+      expect(result, uri).toBeUndefined();
+      expect(error?.code, uri).toBe(-32602);
+      expect(error?.data, uri).toEqual({ uri });
+    }
+  });
+});
+
+describe("summarize_notes prompt", () => {
+  it("is listed with an optional tag argument", async () => {
+    const { result } = await request<{ prompts: PromptInfo[] }>("prompts/list", {});
+    const prompt = result?.prompts.find((p) => p.name === "summarize_notes");
+    expect(prompt?.title).toBeTruthy();
+    expect(prompt?.arguments).toEqual([expect.objectContaining({ name: "tag", required: false })]);
+  });
+
+  it("builds one user message that points the model at the notes tools", async () => {
+    for (const args of [{}, { tag: "meeting" }]) {
+      const { result, error } = await request<PromptResult>(
+        "prompts/get",
+        { name: "summarize_notes", arguments: args },
+        "summarize_notes",
+      );
+      expect(error).toBeUndefined();
+      expect(result?.messages).toHaveLength(1);
+      const message = result?.messages[0];
+      expect(message?.role).toBe("user");
+      expect(message?.content.text).toContain("list_notes");
+      expect(message?.content.text).toContain("get_note");
+      if ("tag" in args) expect(message?.content.text).toContain('"meeting"');
+    }
+  });
+
+  it("rejects a tag that is not a note kind", async () => {
+    const { error } = await request<PromptResult>(
+      "prompts/get",
+      { name: "summarize_notes", arguments: { tag: "birthday" } },
+      "summarize_notes",
+    );
+    expect(error?.code).toBe(-32602);
+  });
+});

@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { ResourceListNotifier } from "../server";
 import { z } from "zod";
 import { BODY_MAX, NOTE_KINDS, TITLE_MAX, noteSchema, putNote, type Note } from "../notes/store";
 import { storageFailed } from "./errors";
@@ -22,7 +23,7 @@ const inputSchema = z.object({
     .describe("What the note records: call, meeting, email, task or other. Defaults to other."),
 });
 
-export function registerCreateNote(server: McpServer, kv: KVNamespace): void {
+export function registerCreateNote(server: McpServer, kv: KVNamespace, notify?: ResourceListNotifier): void {
   server.registerTool(
     "create_note",
     {
@@ -54,6 +55,8 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace): void {
       } catch (error) {
         return storageFailed("save the note", error);
       }
+      // A new note is a new note:// resource, so tell listening clients to re-list.
+      notify?.resourcesChanged();
 
       return {
         content: [{ type: "text", text: `Created note "${note.title}" (${note.kind}) with id ${note.id}.` }],

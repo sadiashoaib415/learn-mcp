@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { ResourceListNotifier } from "../server";
 import { z } from "zod";
 import { deleteNote, getNote, noteIdSchema, type Note } from "../notes/store";
 import { noteNotFound, storageFailed } from "./errors";
@@ -13,7 +14,7 @@ const outputSchema = z.object({
   deleted: z.literal(true).describe("Always true: the note is gone."),
 });
 
-export function registerDeleteNote(server: McpServer, kv: KVNamespace): void {
+export function registerDeleteNote(server: McpServer, kv: KVNamespace, notify?: ResourceListNotifier): void {
   server.registerTool(
     "delete_note",
     {
@@ -48,6 +49,8 @@ export function registerDeleteNote(server: McpServer, kv: KVNamespace): void {
       } catch (error) {
         return storageFailed("delete the note", error);
       }
+      // Its note:// resource is gone, so tell listening clients to re-list.
+      notify?.resourcesChanged();
       const output = { id, title: note.title, deleted: true as const };
       return {
         content: [{ type: "text", text: `Deleted note "${note.title}" (id ${id}).` }],
