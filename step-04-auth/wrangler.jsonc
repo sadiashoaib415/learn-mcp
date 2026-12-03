@@ -22,5 +22,19 @@
       "binding": "NOTES",
       "id": "2d557cb666ed463e875fe12855335c2e"
     }
+  ],
+  // Auth data only (users, sessions, companies, members, OAuth clients and
+  // tokens), kept by Better Auth. Notes stay in KV; business data moves to
+  // Neon in step 5. Created with
+  //   npx wrangler d1 create learn-mcp-step-04-auth
+  // and the id below is the one it printed (an id, not a secret). Migrations
+  // live in migrations/ and are applied with wrangler d1 migrations apply.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "eb008773-1371-45fc-9562-942d872efcdd",
+      "migrations_dir": "migrations"
+    }
   ]
 }
