@@ -11,6 +11,21 @@
   "observability": {
     "enabled": true
   },
+  // Some packages import Zod as "zod" and others as "zod/v4". esbuild bundles
+  // those as two separate copies, and the Worker then fails at startup with
+  // "ZodLazy is not a constructor". This alias makes every import use the one
+  // copy. (The other fix, building with @cloudflare/vite-plugin, would change
+  // how dev, deploy and the build work, so we use this one-line alias.)
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // The Worker's public origin: Better Auth's base URL and, with /mcp, the
+  // OAuth resource every token is bound to. Not a secret. .dev.vars overrides
+  // it with http://localhost:8787 for npm run dev. BETTER_AUTH_SECRET is a
+  // secret: wrangler secret put for the deployed Worker, .dev.vars locally.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.sawan-41506.workers.dev"
+  },
   // The notes live in Workers KV, a store every copy of the Worker can read,
   // never in the Worker's memory. This step has its own namespace, so step 3's
   // notes stay untouched while it is graded. It was created with

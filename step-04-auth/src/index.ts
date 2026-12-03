@@ -1,4 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
+import { auth } from "./auth/auth";
+import { AUTH_BASE_PATH } from "./auth/options";
+import { authPage } from "./auth/pages";
 import { createServer } from "./server";
 
 // Created once, when the Worker starts. The handler holds no request data:
@@ -21,6 +24,20 @@ export default {
     if (pathname === "/mcp") {
       return mcpHandler(request, env, ctx);
     }
+
+    // Better Auth: sign-in, OAuth (authorize, token, consent, register), JWKS
+    // and the organization endpoints under /api/auth, plus the discovery
+    // documents clients read after a 401:
+    //   /.well-known/oauth-protected-resource[/mcp]       (the mcp() plugin)
+    //   /.well-known/oauth-authorization-server[/api/auth] (the OAuth provider)
+    //   /api/auth/.well-known/openid-configuration
+    if (pathname === AUTH_BASE_PATH || pathname.startsWith(`${AUTH_BASE_PATH}/`) || pathname.startsWith("/.well-known/")) {
+      return auth.handler(request);
+    }
+
+    // The sign-in, company and consent pages, and their script.
+    const pageResponse = authPage(request);
+    if (pageResponse) return pageResponse;
 
     // A friendly hint for anyone who opens the Worker's URL in a browser.
     if (pathname === "/") {
