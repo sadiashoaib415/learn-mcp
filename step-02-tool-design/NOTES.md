@@ -25,7 +25,7 @@ The notes are in a Workers KV namespace bound as `NOTES`. Memory would fail onli
   5. "Delete that task note": `delete_note` on the right note.
 
   `claude.png` shows prompt 4: Claude asking before a permanent delete.
-- **ChatGPT test pending:** my ChatGPT plan is free and cannot add custom MCP servers yet.
+- **ChatGPT:** Tested in ChatGPT (free plan): asked it to save a note and list my notes; it called create_note then list_notes. It also listed the notes I made in Claude, which shows both clients share one notebook until sign-in in step 4. (chatgpt.png)
 
 ## Bad tool vs good tool
 

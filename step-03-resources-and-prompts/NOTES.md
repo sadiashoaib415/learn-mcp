@@ -118,8 +118,7 @@ on those.
 - **Resource.** I attached the note "Karachi Foods call" as a `note://` resource, and
   Claude read it with `resources/read`. See `claude-resource.png`.
 
-**ChatGPT:** I'm on the free plan. OpenAI's docs for custom MCP servers describe tools
-only, so resources and prompts aren't expected to show up in ChatGPT.
+**ChatGPT:** Tested in ChatGPT (free plan): asked what my Karachi Foods call note says; it called list_notes then get_note, recovered by itself after its first attempt failed, and showed the note's text. It added a date ("Friday, 4 December") that the note does not contain, while Claude said the note gives no date. ChatGPT showed tools only; I did not find the summarize_notes prompt or note resources in its menus. (chatgpt-tools.png; chatgpt.png is the MCP Inspector)
 
 **MCP Inspector:** the Resources tab read the "Karachi Foods call" note at
 `note://45e0609e-6702-4d94-baa3-75762cb53aab` as `text/markdown`. See `chatgpt.png`.

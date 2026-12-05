@@ -10,7 +10,7 @@ A minimal remote MCP server on Cloudflare Workers (Streamable HTTP at `/mcp`, no
 ## Status
 
 - **Tested in Claude:** `claude.png` shows Claude calling `greet`.
-- **ChatGPT test pending:** my ChatGPT plan is free and cannot add custom MCP servers yet.
+- **ChatGPT:** Tested in ChatGPT (free plan): asked it to greet Sadia; it called greet and returned "Hello, Sadia! Welcome to Stockroom's MCP server." (chatgpt.png)
 
 ## Run it locally
 
