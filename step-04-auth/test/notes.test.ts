@@ -1,12 +1,16 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { connectNewUser } from "./oauth";
+import { noteKey, notesPrefix } from "../src/notes/store";
+import { connectNewUser, type Connection } from "./oauth";
 
 // /mcp needs an access token now, so these tests connect one user through the
-// real OAuth flow first and send that token with every request.
+// real OAuth flow first and send that token with every request. Everything
+// here is that one user's notes; tenant-isolation.test.ts covers the others.
+let user: Connection;
 let token = "";
 beforeAll(async () => {
-  ({ token } = await connectNewUser());
+  user = await connectNewUser();
+  ({ token } = user);
 });
 
 // Every request carries the protocol version and client capabilities itself,
@@ -109,9 +113,9 @@ function errorText(response: JsonRpcResponse): string {
 }
 
 describe("what clients see in tools/list", () => {
-  it("advertises the four notes tools with titles, output schemas and annotations", async () => {
+  it("advertises the notes tools and the admin tool with titles, output schemas and annotations", async () => {
     const tools = Object.fromEntries((await listTools()).map((tool) => [tool.name, tool]));
-    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_company_members", "list_notes"]);
 
     // Hosts read these hints to decide when to ask the user before a call.
     const expected = {
@@ -119,6 +123,7 @@ describe("what clients see in tools/list", () => {
       get_note: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       create_note: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       delete_note: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      list_company_members: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     };
     for (const [name, annotations] of Object.entries(expected)) {
       const tool = tools[name];
@@ -206,7 +211,7 @@ describe("notes tools", () => {
 
   it("returns a storage error, not a crash, when a stored note can't be read", async () => {
     const id = crypto.randomUUID();
-    await env.NOTES.put(`note:${id}`, "this is not JSON");
+    await env.NOTES.put(noteKey(user, id), "this is not JSON");
 
     for (const tool of ["get_note", "delete_note"]) {
       const response = await callTool(tool, { id });
@@ -263,9 +268,9 @@ type PromptResult = { messages: { role: string; content: { type: string; text: s
 // request write to a stream that belongs to another, so a listen stream can't
 // receive another request's notification in a test (it works in wrangler dev).
 
-/** Empties the local test KV, so a list shows only what this test created. */
+/** Empties this user's notes in the local test KV, so a list shows only what this test created. */
 async function clearNotes(): Promise<void> {
-  const page = await env.NOTES.list({ prefix: "note:" });
+  const page = await env.NOTES.list({ prefix: notesPrefix(user) });
   await Promise.all(page.keys.map((key) => env.NOTES.delete(key.name)));
 }
 

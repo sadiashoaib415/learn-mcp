@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { ResourceListNotifier } from "../server";
 import { z } from "zod";
+import { getCaller } from "../auth/caller";
 import { deleteNote, getNote, noteIdSchema, type Note } from "../notes/store";
 import { noteNotFound, storageFailed } from "./errors";
 
@@ -22,7 +23,8 @@ export function registerDeleteNote(server: McpServer, kv: KVNamespace, notify?: 
       description:
         "Permanently deletes one account note by its id. " +
         "Use it only when the user asks to delete or remove a specific note. " +
-        "It deletes exactly one note, cannot be undone, and does not find notes by title: if you don't have the id, call list_notes first.",
+        "It deletes exactly one note, cannot be undone, and does not find notes by title: if you don't have the id, call list_notes first. " +
+        "It can only delete the user's own notes.",
       inputSchema,
       outputSchema,
       annotations: {
@@ -34,18 +36,22 @@ export function registerDeleteNote(server: McpServer, kv: KVNamespace, notify?: 
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
-      // Check first, so a wrong id gets a clear error instead of a silent "deleted".
+    async ({ id }, ctx) => {
+      const who = await getCaller(ctx);
+      if (!who.ok) return who.error;
+
+      // Check first, so a wrong id (or someone else's) gets a clear error
+      // instead of a silent "deleted".
       let note: Note | null;
       try {
-        note = await getNote(kv, id);
+        note = await getNote(kv, who.caller, id);
       } catch (error) {
         return storageFailed("delete the note", error);
       }
       if (!note) return noteNotFound(id, true);
 
       try {
-        await deleteNote(kv, id);
+        await deleteNote(kv, who.caller, id);
       } catch (error) {
         return storageFailed("delete the note", error);
       }

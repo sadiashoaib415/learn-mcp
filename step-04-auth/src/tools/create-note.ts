@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { ResourceListNotifier } from "../server";
 import { z } from "zod";
+import { getCaller } from "../auth/caller";
 import { BODY_MAX, NOTE_KINDS, TITLE_MAX, noteSchema, putNote, type Note } from "../notes/store";
 import { storageFailed } from "./errors";
 
@@ -31,7 +32,8 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace, notify?: 
       description:
         "Saves a new account note with a title, text and kind, and returns it with its new id. " +
         "Use it when the user asks to write down, save or remember something about a customer or account. " +
-        "It always creates a new note: it does not edit an existing note (there is no update tool) and does not check for duplicates.",
+        "It always creates a new note: it does not edit an existing note (there is no update tool) and does not check for duplicates. " +
+        "The note is private to the user, in the company they connected with.",
       inputSchema,
       outputSchema: noteSchema,
       annotations: {
@@ -42,7 +44,10 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace, notify?: 
         openWorldHint: false,
       },
     },
-    async ({ title, body, kind }) => {
+    async ({ title, body, kind }, ctx) => {
+      const who = await getCaller(ctx);
+      if (!who.ok) return who.error;
+
       const note: Note = {
         id: crypto.randomUUID(),
         title,
@@ -51,11 +56,13 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace, notify?: 
         createdAt: new Date().toISOString(),
       };
       try {
-        await putNote(kv, note);
+        await putNote(kv, who.caller, note);
       } catch (error) {
         return storageFailed("save the note", error);
       }
-      // A new note is a new note:// resource, so tell listening clients to re-list.
+      // A new note is a new note:// resource, so tell listening clients to
+      // re-list. The notification carries no data, only "re-list": each client
+      // then lists with its own token and sees only its own notes.
       notify?.resourcesChanged();
 
       return {

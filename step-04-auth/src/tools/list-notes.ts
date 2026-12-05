@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { getCaller } from "../auth/caller";
 import { listNotes, noteSummarySchema } from "../notes/store";
 import { storageFailed, toolError } from "./errors";
 
@@ -34,7 +35,7 @@ export function registerListNotes(server: McpServer, kv: KVNamespace): void {
     {
       title: "List notes",
       description:
-        "Lists saved account notes, one page at a time: each note's id, title, kind and creation time. " +
+        "Lists the user's own saved account notes (in the company they connected with), one page at a time: each note's id, title, kind and creation time. " +
         "Use it when the user wants to see which notes exist, or to find a note's id before reading or deleting it. " +
         "It does not return the note text (use get_note for that), does not search inside notes, and does not sort by date. " +
         "A note created in the last minute may not appear yet.",
@@ -47,10 +48,13 @@ export function registerListNotes(server: McpServer, kv: KVNamespace): void {
         openWorldHint: false,
       },
     },
-    async ({ limit, cursor }) => {
+    async ({ limit, cursor }, ctx) => {
+      const who = await getCaller(ctx);
+      if (!who.ok) return who.error;
+
       let output: z.infer<typeof outputSchema>;
       try {
-        output = await listNotes(kv, limit, cursor);
+        output = await listNotes(kv, who.caller, limit, cursor);
       } catch (error) {
         // With a cursor, the likely cause is a cursor KV did not issue (or one
         // that has expired), which the model can fix. Without one, it's storage.

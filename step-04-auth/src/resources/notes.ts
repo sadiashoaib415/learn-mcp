@@ -5,7 +5,19 @@ import {
   ResourceTemplate,
   type McpServer,
 } from "@modelcontextprotocol/server";
+import { getCaller, type Caller, type CallerContext } from "../auth/caller";
 import { getNote, listNotes, noteIdSchema, type Note } from "../notes/store";
+
+/**
+ * The caller for a resource request. Resources have no tool-style error
+ * result, so a caller who may not read notes gets a protocol error carrying
+ * the same explanation the tools give.
+ */
+async function requireCaller(ctx: CallerContext): Promise<Caller> {
+  const who = await getCaller(ctx);
+  if (!who.ok) throw new ProtocolError(ProtocolErrorCode.InvalidRequest, who.error.content[0].text);
+  return who.caller;
+}
 
 /**
  * Each note as a resource at note://{id}.
@@ -34,8 +46,10 @@ export function registerNoteResources(server: McpServer, kv: KVNamespace): void 
   server.registerResource(
     "note",
     new ResourceTemplate("note://{id}", {
-      list: async () => {
-        const { notes } = await listNotes(kv, LIST_LIMIT);
+      // Only the caller's own notes are listed, so the list depends on who
+      // asks: hence cacheScope "private" below.
+      list: async (ctx) => {
+        const { notes } = await listNotes(kv, await requireCaller(ctx), LIST_LIMIT);
         return {
           resources: notes.map((note) => ({
             uri: noteUri(note.id),
@@ -53,19 +67,22 @@ export function registerNoteResources(server: McpServer, kv: KVNamespace): void 
         "One saved account note (title, kind, creation time and full text) as markdown. " +
         "Attach it to give the conversation that note's exact text.",
       mimeType: MIME_TYPE,
-      // ttlMs 0: notes can change at any moment. private: from step 4 the notes
-      // depend on who is asking, so no shared cache may hand them to someone else.
+      // ttlMs 0: notes can change at any moment. private: the notes depend on
+      // who is asking, so no shared cache may hand them to someone else.
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },
-    async (uri, variables) => {
+    async (uri, variables, ctx) => {
+      const caller = await requireCaller(ctx);
+
       // A malformed id can't name a note, so it is "not found" too (-32602 with
       // data.uri), never an empty contents array, which the spec forbids.
       const id = noteIdSchema.safeParse(variables.id);
       if (!id.success) throw new ResourceNotFoundError(uri.href, `No note at ${uri.href}: the id must be a note id (a UUID).`);
 
+      // Someone else's note is "not found": it isn't among this caller's notes.
       let note: Note | null;
       try {
-        note = await getNote(kv, id.data);
+        note = await getNote(kv, caller, id.data);
       } catch (error) {
         // Storage details go to the logs, not to the client.
         console.error("notes storage failed while reading a note resource", error);

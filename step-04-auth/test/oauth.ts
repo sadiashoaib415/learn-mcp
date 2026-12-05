@@ -61,8 +61,27 @@ export async function signUp(email = `user-${crypto.randomUUID()}@example.com`):
   return { userId: user.id, cookie: cookieHeader(response) };
 }
 
-/** Runs the authorization-code flow with PKCE for a signed-in user. */
-export async function authorize(clientId: string, cookie: string, scope = "openid profile email notes"): Promise<string> {
+/** Merges any new cookies from a response into a Cookie header. */
+function updateCookies(cookie: string, response: Response): string {
+  const jar = new Map(cookie.split("; ").filter(Boolean).map((pair) => [pair.split("=")[0], pair] as const));
+  for (const set of response.headers.getSetCookie()) {
+    const pair = set.split(";")[0] ?? "";
+    jar.set(pair.split("=")[0], pair);
+  }
+  return [...jar.values()].join("; ");
+}
+
+/**
+ * Runs the authorization-code flow with PKCE for a signed-in user. A user in
+ * more than one company is sent to the company picker first; `chooseOrgId`
+ * is the company they pick there, as the page's script would.
+ */
+export async function authorize(
+  clientId: string,
+  cookie: string,
+  scope = "openid profile email notes",
+  chooseOrgId?: string,
+): Promise<string> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
 
@@ -77,7 +96,12 @@ export async function authorize(clientId: string, cookie: string, scope = "openi
     resource: MCP_URL,
   });
   const authorizeResponse = await call(`/api/auth/oauth2/authorize?${query}`, { headers: { cookie }, redirect: "manual" });
-  const consentPage = new URL(authorizeResponse.headers.get("location") ?? "", BASE);
+  let consentPage = new URL(authorizeResponse.headers.get("location") ?? "", BASE);
+
+  if (consentPage.pathname === "/select-company") {
+    expect(chooseOrgId, "this user must pick a company").toBeTruthy();
+    consentPage = await pickCompany(consentPage, cookie, chooseOrgId ?? "");
+  }
   expect(consentPage.pathname, `authorize sent us to ${consentPage}`).toBe("/consent");
 
   // What the consent page's script does when the user clicks Allow.
@@ -105,6 +129,49 @@ export async function authorize(clientId: string, cookie: string, scope = "openi
   });
   expect(tokenResponse.status, await tokenResponse.clone().text()).toBe(200);
   return ((await tokenResponse.json()) as { access_token: string }).access_token;
+}
+
+/**
+ * What the company picker's script does: make the company active, then
+ * resume the OAuth flow. Returns the page the flow moves on to.
+ */
+export async function pickCompany(pickerPage: URL, cookie: string, orgId: string): Promise<URL> {
+  const setActive = await call("/api/auth/organization/set-active", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE, cookie },
+    body: JSON.stringify({ organizationId: orgId }),
+  });
+  const session = updateCookies(cookie, setActive);
+  const resumed = await call("/api/auth/oauth2/continue", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE, cookie: session },
+    body: JSON.stringify({ postLogin: true, oauth_query: pickerPage.search.slice(1) }),
+  });
+  expect(resumed.status, await resumed.clone().text()).toBe(200);
+  return new URL(((await resumed.json()) as { url: string }).url, BASE);
+}
+
+/** Starts an authorization request and returns the first page it sends the user to. */
+export async function startAuthorize(clientId: string, cookie: string): Promise<URL> {
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT_URI,
+    scope: "openid notes",
+    state: crypto.randomUUID(),
+    code_challenge: base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("v".repeat(43)))),
+    code_challenge_method: "S256",
+    resource: MCP_URL,
+  });
+  const response = await call(`/api/auth/oauth2/authorize?${query}`, { headers: { cookie }, redirect: "manual" });
+  return new URL(response.headers.get("location") ?? "", BASE);
+}
+
+/** Adds a user to a company with a role, as an admin inviting them would. */
+export async function addMember(userId: string, orgId: string, role: string): Promise<void> {
+  await env.AUTH_DB.prepare('INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), orgId, userId, role, new Date().toISOString())
+    .run();
 }
 
 /** A brand-new user connected through a brand-new client, with their token. */

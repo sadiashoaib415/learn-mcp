@@ -13,8 +13,19 @@ import { z } from "zod";
  * KV is eventually consistent: a change can take up to a minute to reach other
  * locations. That is fine for notes; business data moves to Postgres in step 5.
  *
- * Until step 4 adds sign-in, every caller shares this one set of notes.
+ * Every note belongs to one user in one company. Its key starts with both:
+ *
+ *   org:<orgId>:user:<userId>:note:<noteId>
+ *
+ * and every read, list and delete builds its key from the caller (the verified
+ * token's company and user, see auth/caller.ts), never from tool input. So a
+ * note id from someone else simply isn't found: another user, in this company
+ * or any other, can't read, list or delete it, and can't even tell it exists.
+ * The same person in two companies has two separate sets of notes.
  */
+
+/** Whose notes: the verified company and user, from getCaller. */
+export type NoteOwner = { orgId: string; userId: string };
 
 export const NOTE_KINDS = ["call", "meeting", "email", "task", "other"] as const;
 
@@ -43,38 +54,46 @@ export const noteSummarySchema = noteSchema.pick({ id: true, title: true, kind: 
 export type NoteSummary = z.infer<typeof noteSummarySchema>;
 const noteMetadataSchema = noteSummarySchema.omit({ id: true });
 
-const PREFIX = "note:";
-const noteKey = (id: string): string => `${PREFIX}${id}`;
+/**
+ * The one place a notes key is built. The owner's ids come from the verified
+ * token and D1, so they never contain ":", and the note id is a UUID, so one
+ * owner's prefix can never be the start of another owner's.
+ */
+export const notesPrefix = (owner: NoteOwner): string => `org:${owner.orgId}:user:${owner.userId}:note:`;
+export const noteKey = (owner: NoteOwner, id: string): string => `${notesPrefix(owner)}${id}`;
 
-/** Returns the note, or null if there is no note with this id. */
-export async function getNote(kv: KVNamespace, id: string): Promise<Note | null> {
-  const value = await kv.get(noteKey(id), "json");
+/** Returns the owner's note, or null if they have no note with this id. */
+export async function getNote(kv: KVNamespace, owner: NoteOwner, id: string): Promise<Note | null> {
+  const value = await kv.get(noteKey(owner, id), "json");
   if (value === null) return null;
   // Check what came back from storage instead of trusting it blindly.
   return noteSchema.parse(value);
 }
 
-export async function putNote(kv: KVNamespace, note: Note): Promise<void> {
+export async function putNote(kv: KVNamespace, owner: NoteOwner, note: Note): Promise<void> {
   const { id, ...metadata } = noteSummarySchema.parse(note);
-  await kv.put(noteKey(id), JSON.stringify(note), { metadata });
+  await kv.put(noteKey(owner, id), JSON.stringify(note), { metadata });
 }
 
-export async function deleteNote(kv: KVNamespace, id: string): Promise<void> {
-  await kv.delete(noteKey(id));
+export async function deleteNote(kv: KVNamespace, owner: NoteOwner, id: string): Promise<void> {
+  await kv.delete(noteKey(owner, id));
 }
 
-/** One page of note summaries, plus the cursor for the next page (or null). */
+/** One page of the owner's note summaries, plus the cursor for the next page (or null). */
 export async function listNotes(
   kv: KVNamespace,
+  owner: NoteOwner,
   limit: number,
   cursor?: string,
 ): Promise<{ notes: NoteSummary[]; nextCursor: string | null }> {
-  const page = await kv.list({ prefix: PREFIX, limit, cursor });
+  // Listing only this prefix is what keeps everyone else's notes out.
+  const prefix = notesPrefix(owner);
+  const page = await kv.list({ prefix, limit, cursor });
   const notes = page.keys.flatMap((key) => {
     const metadata = noteMetadataSchema.safeParse(key.metadata);
     // Skip any entry without valid metadata rather than failing the whole list.
     if (!metadata.success) return [];
-    return [{ id: key.name.slice(PREFIX.length), ...metadata.data }];
+    return [{ id: key.name.slice(prefix.length), ...metadata.data }];
   });
   return { notes, nextCursor: page.list_complete ? null : page.cursor };
 }

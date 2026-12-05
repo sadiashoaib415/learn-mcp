@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { getCaller } from "../auth/caller";
 import { getNote, noteIdSchema, noteSchema, type Note } from "../notes/store";
 import { noteNotFound, storageFailed } from "./errors";
 
@@ -13,9 +14,10 @@ export function registerGetNote(server: McpServer, kv: KVNamespace): void {
     {
       title: "Read a note",
       description:
-        "Returns one account note in full, including its text, by its id. " +
+        "Returns one of the user's own account notes in full, including its text, by its id. " +
         "Use it when the user wants to read or quote a specific note. " +
-        "It needs the exact id and does not find notes by title or content: if you don't have the id, call list_notes first.",
+        "It needs the exact id and does not find notes by title or content: if you don't have the id, call list_notes first. " +
+        "It can't read notes saved by other people.",
       inputSchema,
       outputSchema: noteSchema,
       annotations: {
@@ -25,13 +27,17 @@ export function registerGetNote(server: McpServer, kv: KVNamespace): void {
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const who = await getCaller(ctx);
+      if (!who.ok) return who.error;
+
       let note: Note | null;
       try {
-        note = await getNote(kv, id);
+        note = await getNote(kv, who.caller, id);
       } catch (error) {
         return storageFailed("read the note", error);
       }
+      // Someone else's note id is "not found" too: it isn't in this user's notes.
       if (!note) return noteNotFound(id);
 
       // The note text is data a user typed in, so it is returned as stored,
