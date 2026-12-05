@@ -1,5 +1,13 @@
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { connectNewUser } from "./oauth";
+
+// /mcp needs an access token now, so these tests connect one user through the
+// real OAuth flow first and send that token with every request.
+let token = "";
+beforeAll(async () => {
+  ({ token } = await connectNewUser());
+});
 
 // Every request carries the protocol version and client capabilities itself,
 // because the 2026-07-28 spec has no session or initialize handshake.
@@ -38,6 +46,7 @@ async function rpc(method: string, params: Record<string, unknown>, toolName?: s
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
+      authorization: `Bearer ${token}`,
       // The transport requires these to match the body's method and tool name.
       "mcp-method": method,
       ...(toolName ? { "mcp-name": toolName } : {}),
